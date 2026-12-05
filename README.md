@@ -1,173 +1,181 @@
-# An MCP-based Chatbot
+# ESP32S3_Anhu_pro
+下面按“第一次使用 → 日常操作 → APP 联动 → 烧录排查”说明。内容对应当前项目的 ESP32-S3 / bread-compact-wifi 配置，使用 build-emqx 编译目录。设备需要烧录最新固件，才能使用最近增加的语音停止等功能。
+1．这个设备现在能做什么
+功能	实际作用
+小智语音对话	唤醒后说话，通过网络识别并回答
+普通闹钟	到时间后蜂鸣器间歇响，最多提醒10秒
+起床、吃药提醒	先蜂鸣5秒，再用中文语音重复提醒
+自定义语音提醒	例如“吃饭啦”“该喝水了”
+语音停止闹钟	响铃或播报期间，说“停下来”“我知道了”等结束当前提醒
+疑似跌倒检测	根据腰部传感器的运动和姿态变化发出提醒，并向 APP 上报告警
+手动求助	长按 BOOT 键，发出本地提醒并向 APP 上报求助
+APP 管理	设置、查询、删除闹钟，停止当前闹钟，确认跌倒告警
+音量调节	按键调节聊天和语音提醒的扬声器音量
 
-(English | [中文](README_zh.md) | [日本語](README_ja.md))
 
-## Introduction
+项目还保留了 GPIO18 灯控制接口。接好对应的灯或控制电路后，可以通过语音工具开关。
 
-👉 [Human: Give AI a camera vs AI: Instantly finds out the owner hasn't washed hair for three days【bilibili】](https://www.bilibili.com/video/BV1bpjgzKEhd/)
+2．第一次开机和连接 Wi-Fi
 
-👉 [Handcraft your AI girlfriend, beginner's guide【bilibili】](https://www.bilibili.com/video/BV1XnmFYLEJN/)
+正常使用流程是：
+1. 给设备供电，等待屏幕和联网提示。
+2. 如果以前保存过 Wi-Fi，设备会自动连接。
+3. 没有保存网络，或者连接约60秒仍失败，会进入配网模式。
+4. 手机打开 Wi-Fi 设置，连接设备提供的 Xiaozhi-xxxx 热点。
+5. 按设备屏幕提示打开配网页，默认地址是 http://192.168.4.1。
+6. 选择家里路由器或手机的 2.4 GHz Wi-Fi，输入密码并保存。
+7. 等设备连接网络，完成对时和服务连接。
+Wi-Fi 名称和密码保存在设备内部，换网络通常不需要修改代码。
 
-As a voice interaction entry, the XiaoZhi AI chatbot leverages the AI capabilities of large models like Qwen / DeepSeek, and achieves multi-terminal control via the MCP protocol.
+联网成功的串口日志类似：
+WifiBoard: Connected to WiFi: 你的网络名称
+最近保存的日志里出现过 iQOO Z10 Turbo+，这只能说明当时连接的是这个网络。
 
-<img src="docs/mcp-based-graph.jpg" alt="Control everything via MCP" width="320">
+3．所有按键怎么用
 
-## Version Notes
+下表中的 GPIO 是开发板引脚编号，接线时要看板上的 GPIO 标识。
+按键	GPIO	操作	作用
+BOOT	0	正常运行时短按	开始对话、结束监听或打断回答，具体取决于当前状态
+BOOT	0	长按约1.5秒	发起手动求助
+说话键	47	按住说话，松开结束	手动输入语音
+音量加	40	单击	扬声器音量增加10
+音量加	40	长按约1.5秒	扬声器音量设为100
+音量减	39	单击	扬声器音量减少10
+音量减	39	长按约1.5秒	扬声器静音
+音量减	39	双击	解除当前跌倒或手动求助提醒
 
-The current v2 version is incompatible with the v1 partition table, so it is not possible to upgrade from v1 to v2 via OTA. For partition table details, see [partitions/v2/README.md](partitions/v2/README.md).
 
-All hardware running v1 can be upgraded to v2 by manually flashing the firmware.
+音量加、音量减都是低电平有效：按键一端接 GPIO，另一端接 GND；松开为高电平，按下为低电平。
 
-The stable version of v1 is 1.9.2. You can switch to v1 by running `git checkout v1`. The v1 branch will be maintained until February 2026.
+注意两个区别：
+- 音量键控制的是扬声器，包括聊天和中文提醒。
+- GPIO14 的有源蜂鸣器目前只有响与不响，音量键不能改变它的响度。
+4．如何与小智说话
 
-### Features Implemented
+可以先说：
+你好小智。
 
-- Wi-Fi / ML307 Cat.1 4G
-- Offline voice wake-up [ESP-SR](https://github.com/espressif/esp-sr)
-- Supports two communication protocols ([Websocket](docs/websocket.md) or MQTT+UDP)
-- Uses OPUS audio codec
-- Voice interaction based on streaming ASR + LLM + TTS architecture
-- Speaker recognition, identifies the current speaker [3D Speaker](https://github.com/modelscope/3D-Speaker)
-- OLED / LCD display, supports emoji display
-- Battery display and power management
-- Multi-language support (Chinese, English, Japanese)
-- Supports ESP32-C3, ESP32-S3, ESP32-P4 chip platforms
-- Device-side MCP for device control (Speaker, LED, Servo, GPIO, etc.)
-- Cloud-side MCP to extend large model capabilities (smart home control, PC desktop operation, knowledge search, email, etc.)
-- Customizable wake words, fonts, emojis, and chat backgrounds with online web-based editing ([Custom Assets Generator](https://github.com/78/xiaozhi-assets-generator))
+等待进入监听状态后，再说具体要求。也可以按住 GPIO47 说话键讲话，讲完松开。
 
-## Hardware
+例如：
+现在几点了？
+设置一个30秒后的普通闹钟。
+每天早上7点半叫我起床。
+1分钟后提醒我吃药。
+30秒后提醒我吃饭，提醒内容是“吃饭啦”。
 
-### Breadboard DIY Practice
+语音聊天和语音识别需要联网。 唤醒成功不代表后面的识别和回答一定已经连接成功。
 
-See the Feishu document tutorial:
+5．闹钟怎么设置、怎么响、怎么停止
+类型	可以怎么说	到点后的行为
+普通闹钟	“设置一个30秒后的普通闹钟”	每次短响约0.2秒，约每2秒一次，最多10秒
+起床提醒	“每天早上7点半叫我起床”	先蜂鸣5秒，再重复说“该起床了”
+吃药提醒	“1分钟后提醒我吃药”	先蜂鸣5秒，再重复说“该吃药了”
+自定义提醒	“30秒后提醒我吃饭，内容是吃饭啦”	先蜂鸣5秒，再重复朗读设置的内容
 
-👉 ["XiaoZhi AI Chatbot Encyclopedia"](https://ccnphfhqs21z.feishu.cn/wiki/F5krwD16viZoF0kKkvDcrZNYnhb?from=from_copylink)
 
-Breadboard demo:
+语音提醒每次播完后约间隔3秒再播，从闹钟触发开始，整个提醒过程最多60秒。
 
-![Breadboard Demo](docs/v1/wiring2.jpg)
+设置时还需要了解：
+- 使用北京时间。
+- 第一次设置前，需要联网完成时间同步。
+- 可以设置“几秒后”“几分钟后”，也可以设置具体几点几分。
+- 支持每天重复的具体时刻提醒。
+- 最多保存32个闹钟。
+- 自定义提醒内容最多31个 UTF-8 字节，纯中文通常约10个字，建议使用短句。
+- 闹钟会保存到设备内部；断电重启后，需要重新联网对时才能恢复调度。
+普通闹钟和语音闹钟正在提醒时，都可以直接说下面这些话停止：
+停下。
+停下来。
+停止闹钟。
+我知道了。
+收到了。
+不用说了。
+不用提醒了。
+好了，不用提醒了。
 
-### Supports 70+ Open Source Hardware (Partial List)
+提醒期间程序会尝试保持语音监听，不需要再先说“你好小智”。尽量靠近麦克风，在蜂鸣间隔或两次播报之间说完整一句。
 
-- <a href="https://oshwhub.com/li-chuang-kai-fa-ban/li-chuang-shi-zhan-pai-esp32-s3-kai-fa-ban" target="_blank" title="LiChuang ESP32-S3 Development Board">LiChuang ESP32-S3 Development Board</a>
-- <a href="https://github.com/espressif/esp-box" target="_blank" title="Espressif ESP32-S3-BOX3">Espressif ESP32-S3-BOX3</a>
-- <a href="https://docs.m5stack.com/zh_CN/core/CoreS3" target="_blank" title="M5Stack CoreS3">M5Stack CoreS3</a>
-- <a href="https://docs.m5stack.com/en/atom/Atomic%20Echo%20Base" target="_blank" title="AtomS3R + Echo Base">M5Stack AtomS3R + Echo Base</a>
-- <a href="https://gf.bilibili.com/item/detail/1108782064" target="_blank" title="Magic Button 2.4">Magic Button 2.4</a>
-- <a href="https://www.waveshare.net/shop/ESP32-S3-Touch-AMOLED-1.8.htm" target="_blank" title="Waveshare ESP32-S3-Touch-AMOLED-1.8">Waveshare ESP32-S3-Touch-AMOLED-1.8</a>
-- <a href="https://github.com/Xinyuan-LilyGO/T-Circle-S3" target="_blank" title="LILYGO T-Circle-S3">LILYGO T-Circle-S3</a>
-- <a href="https://oshwhub.com/tenclass01/xmini_c3" target="_blank" title="XiaGe Mini C3">XiaGe Mini C3</a>
-- <a href="https://oshwhub.com/movecall/cuican-ai-pendant-lights-up-y" target="_blank" title="Movecall CuiCan ESP32S3">CuiCan AI Pendant</a>
-- <a href="https://github.com/WMnologo/xingzhi-ai" target="_blank" title="WMnologo-Xingzhi-1.54">WMnologo-Xingzhi-1.54TFT</a>
-- <a href="https://www.seeedstudio.com/SenseCAP-Watcher-W1-A-p-5979.html" target="_blank" title="SenseCAP Watcher">SenseCAP Watcher</a>
-- <a href="https://www.bilibili.com/video/BV1BHJtz6E2S/" target="_blank" title="ESP-HI Low Cost Robot Dog">ESP-HI Low Cost Robot Dog</a>
+这里的中文播报在设备本地完成，但“听懂你说停下来”仍依赖云端语音识别。断网时，可以通过超时自动结束；APP 远程停止也需要设备在线。
 
-<div style="display: flex; justify-content: space-between;">
-  <a href="docs/v1/lichuang-s3.jpg" target="_blank" title="LiChuang ESP32-S3 Development Board">
-    <img src="docs/v1/lichuang-s3.jpg" width="240" />
-  </a>
-  <a href="docs/v1/espbox3.jpg" target="_blank" title="Espressif ESP32-S3-BOX3">
-    <img src="docs/v1/espbox3.jpg" width="240" />
-  </a>
-  <a href="docs/v1/m5cores3.jpg" target="_blank" title="M5Stack CoreS3">
-    <img src="docs/v1/m5cores3.jpg" width="240" />
-  </a>
-  <a href="docs/v1/atoms3r.jpg" target="_blank" title="AtomS3R + Echo Base">
-    <img src="docs/v1/atoms3r.jpg" width="240" />
-  </a>
-  <a href="docs/v1/magiclick.jpg" target="_blank" title="Magic Button 2.4">
-    <img src="docs/v1/magiclick.jpg" width="240" />
-  </a>
-  <a href="docs/v1/waveshare.jpg" target="_blank" title="Waveshare ESP32-S3-Touch-AMOLED-1.8">
-    <img src="docs/v1/waveshare.jpg" width="240" />
-  </a>
-  <a href="docs/v1/lilygo-t-circle-s3.jpg" target="_blank" title="LILYGO T-Circle-S3">
-    <img src="docs/v1/lilygo-t-circle-s3.jpg" width="240" />
-  </a>
-  <a href="docs/v1/xmini-c3.jpg" target="_blank" title="XiaGe Mini C3">
-    <img src="docs/v1/xmini-c3.jpg" width="240" />
-  </a>
-  <a href="docs/v1/movecall-cuican-esp32s3.jpg" target="_blank" title="CuiCan">
-    <img src="docs/v1/movecall-cuican-esp32s3.jpg" width="240" />
-  </a>
-  <a href="docs/v1/wmnologo_xingzhi_1.54.jpg" target="_blank" title="WMnologo-Xingzhi-1.54">
-    <img src="docs/v1/wmnologo_xingzhi_1.54.jpg" width="240" />
-  </a>
-  <a href="docs/v1/sensecap_watcher.jpg" target="_blank" title="SenseCAP Watcher">
-    <img src="docs/v1/sensecap_watcher.jpg" width="240" />
-  </a>
-  <a href="docs/v1/esp-hi.jpg" target="_blank" title="ESP-HI Low Cost Robot Dog">
-    <img src="docs/v1/esp-hi.jpg" width="240" />
-  </a>
-</div>
+另外：
+- 停止闹钟：结束正在响的这一轮提醒。
+- 删除闹钟：取消以后要发生的提醒。
+- 每日重复闹钟停止本次后，第二天仍会提醒。
+可以说“查询一下现在有哪些闹钟”“删除早上7点半的闹钟”。设置后最好再查询一次，确认设备确实保存成功。
 
-## Software
+6．跌倒提醒和手动求助怎么用
 
-### Firmware Flashing
+当前设备日志识别到的传感器是 MPU6500。部分代码文件仍沿用 MPU6050 名称。
 
-For beginners, it is recommended to use the firmware that can be flashed without setting up a development environment.
+接线为：
+部件	接线
+MPU6500 SDA	GPIO8
+MPU6500 SCL	GPIO9
+有源蜂鸣器控制	GPIO14，低电平响
 
-The firmware connects to the official [xiaozhi.me](https://xiaozhi.me) server by default. Personal users can register an account to use the Qwen real-time model for free.
 
-👉 [Beginner's Firmware Flashing Guide](https://ccnphfhqs21z.feishu.cn/wiki/Zpz4wXBtdimBrLk25WdcXzxcnNS)
+正常使用时把传感器稳定固定在后腰附近。检测到疑似跌倒后，设备会显示“你还好吗？”，蜂鸣器约每3秒响0.35秒，并向 APP 上报告警。
 
-### Development Environment
+解除方法：
+- 本人操作设备：双击音量减 GPIO39。
+- 家属操作 APP：点击这次告警的**“确认已安全”或“标记已确认”**。
+屏幕提示约30秒后消失，不代表跌倒提醒已经解除；蜂鸣提醒会继续，直到本地取消或 APP 确认。
 
-- Cursor or VSCode
-- Install ESP-IDF plugin, select SDK version 5.4 or above
-- Linux is better than Windows for faster compilation and fewer driver issues
-- This project uses Google C++ code style, please ensure compliance when submitting code
+不用模拟真实跌倒也能测试联动：
+1. 开机完成后，长按 BOOT。
+2. 看到“本地求助中”，听到周期蜂鸣。
+3. 检查 APP 是否收到求助。
+4. 双击音量减，检查提醒是否停止。
+5. 再触发一次，用 APP 确认，检查设备是否停止提醒。
+当前属于疑似跌倒提醒原型，存在误报和漏报，不能保证每次跌倒都识别出来。
 
-### Developer Documentation
+7．APP 怎样控制设备
 
-- [Custom Board Guide](docs/custom-board.md) - Learn how to create custom boards for XiaoZhi AI
-- [MCP Protocol IoT Control Usage](docs/mcp-usage.md) - Learn how to control IoT devices via MCP protocol
-- [MCP Protocol Interaction Flow](docs/mcp-protocol.md) - Device-side MCP protocol implementation
-- [MQTT + UDP Hybrid Communication Protocol Document](docs/mqtt-udp.md)
-- [A detailed WebSocket communication protocol document](docs/websocket.md)
+当前固件配置的设备编号是：
+xiaozhi-001
+APP 支持的设备命令包括：
+命令	作用
+set_alarm	设置自定义语音提醒
+query_alarms	查询闹钟
+delete_alarm	按编号删除闹钟
+stop_alarm	停止正在响的闹钟，包括语音提醒
+acknowledge_fall	确认对应的跌倒或求助事件
 
-## Large Model Configuration
 
-If you already have a XiaoZhi AI chatbot device and have connected to the official server, you can log in to the [xiaozhi.me](https://xiaozhi.me) console for configuration.
+闹钟提醒和跌倒提醒要分别处理。 说“停下来”或发送 stop_alarm，不会解除跌倒告警；确认跌倒也不会停止另一个正在响的闹钟。
 
-👉 [Backend Operation Video Tutorial (Old Interface)](https://www.bilibili.com/video/BV1jUCUY2EKM/)
+APP 下发主题是：
+anhu/v1/devices/xiaozhi-001/commands
+使用 QoS 1，Retain 关闭。确认跌倒时，必须带上那次告警原有的 event_id，并以设备返回 ok: true 作为执行成功的依据。APP 只是收到告警时，不应该自动确认。
 
-## Related Open Source Projects
+完整 JSON 和回执规则见：[APP 确认跌倒告警说明](D:/xiaozhi_ai_v1/xiaozhi-esp32-main/docs/business_mqtt_fall_acknowledgement.md)。
 
-For server deployment on personal computers, refer to the following open-source projects:
+8．如何编译、烧录和查看日志
 
-- [xinnan-tech/xiaozhi-esp32-server](https://github.com/xinnan-tech/xiaozhi-esp32-server) Python server
-- [joey-zhou/xiaozhi-esp32-server-java](https://github.com/joey-zhou/xiaozhi-esp32-server-java) Java server
-- [AnimeAIChat/xiaozhi-server-go](https://github.com/AnimeAIChat/xiaozhi-server-go) Golang server
-- [hackers365/xiaozhi-esp32-server-golang](https://github.com/hackers365/xiaozhi-esp32-server-golang) Golang server
+在 ESP-IDF 终端中进入项目：
+cd D:\xiaozhi_ai_v1\xiaozhi-esp32-main
+编译当前使用的配置：
+idf.py -B build-emqx build
+烧录并立即查看日志：
+idf.py -B build-emqx -p COM4 flash monitor
+只查看日志：
+idf.py -B build-emqx -p COM4 monitor
+退出监控按 Ctrl + ]。如果设备实际端口不是 COM4，就替换成设备管理器里对应的端口。
 
-Other client projects using the XiaoZhi communication protocol:
+安装本地中文音色资源时要使用完整的 flash，这样程序和语音资源都会写入。
 
-- [huangjunsen0406/py-xiaozhi](https://github.com/huangjunsen0406/py-xiaozhi) Python client
-- [TOM88812/xiaozhi-android-client](https://github.com/TOM88812/xiaozhi-android-client) Android client
-- [100askTeam/xiaozhi-linux](http://github.com/100askTeam/xiaozhi-linux) Linux client by 100ask
-- [78/xiaozhi-sf32](https://github.com/78/xiaozhi-sf32) Bluetooth chip firmware by Sichuan
-- [QuecPython/solution-xiaozhiAI](https://github.com/QuecPython/solution-xiaozhiAI) QuecPython firmware by Quectel
+main 里面是功能源代码；`build` 和 build-emqx 是编译生成目录，可能使用不同配置或保存不同时间的产物。本说明里的命令统一使用 build-emqx。
 
-Custom Assets Tools:
-
-- [78/xiaozhi-assets-generator](https://github.com/78/xiaozhi-assets-generator) Custom Assets Generator (Wake words, fonts, emojis, backgrounds)
-
-## About the Project
-
-This is an open-source ESP32 project, released under the MIT license, allowing anyone to use it for free, including for commercial purposes.
-
-We hope this project helps everyone understand AI hardware development and apply rapidly evolving large language models to real hardware devices.
-
-If you have any ideas or suggestions, please feel free to raise Issues or join our [Discord](https://discord.gg/bXqgAfRm) or QQ group: 994694848
-
-## Star History
-
-<a href="https://star-history.com/#78/xiaozhi-esp32&Date">
- <picture>
-   <source media="(prefers-color-scheme: dark)" srcset="https://api.star-history.com/svg?repos=78/xiaozhi-esp32&type=Date&theme=dark" />
-   <source media="(prefers-color-scheme: light)" srcset="https://api.star-history.com/svg?repos=78/xiaozhi-esp32&type=Date" />
-   <img alt="Star History Chart" src="https://api.star-history.com/svg?repos=78/xiaozhi-esp32&type=Date" />
- </picture>
-</a> 
+9．遇到问题，先看哪里
+现象	先检查
+完全不出声	是否长按音量减导致静音；单击音量加重试
+按音量键无反应	GPIO39/40 是否接对、另一端是否接 GND
+蜂鸣器声音没有变小	音量键只调扬声器，蜂鸣器不支持音量调节
+语音提醒能播，但说“停下来”无效	网络、语音通道和麦克风；在播报间隔说话
+无法设置闹钟	是否完成联网对时，查看 SNTP synchronized
+APP 显示发出命令，设备没反应	是否在线、设备编号和主题是否一致、是否收到成功回执
+跌倒提醒一直响	双击音量减，或 APP 确认对应告警
+启动时短暂响一下	代码有启动就绪提示音，可结合后续运行判断
+反复出现 ESP-ROM、`TG1WDT_SYS_RST`	属于异常重启，需要保留重启前的完整日志
+功能和代码位置可以继续查阅：[闹钟详细说明](D:/xiaozhi_ai_v1/xiaozhi-esp32-main/docs/alarm_system_guide.md)、[跌倒检测与测试说明](D:/xiaozhi_ai_v1/xiaozhi-esp32-main/docs/waist_fall_validation.md)、[硬件引脚配置](D:/xiaozhi_ai_v1/xiaozhi-esp32-main/main/boards/bread-compact-wifi/config.h)。
