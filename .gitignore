@@ -1,0 +1,73 @@
+# ESP-IDF / CMake build directories (relative to the repository root).
+/build/
+/build-*/
+/cmake-build-*/
+/dist/
+/releases/
+/tmp/
+
+# Downloaded components are restored from main/idf_component.yml and
+# dependencies.lock. Keep dependencies.lock in Git for reproducible versions.
+/managed_components/
+# Do not ignore components/: it may contain project-owned component source.
+
+# Local ESP-IDF configuration can contain MQTT credentials and machine settings.
+# Keep sdkconfig.defaults and sdkconfig.defaults.* in Git.
+/sdkconfig
+/sdkconfig.old
+/sdkconfig.*.old
+/sdkconfig.local
+/sdkconfig.local.*
+
+# Generated source headers.
+/main/assets/lang_config.h
+/main/mmap_generate_*.h
+
+# Compiler output, linker output and local executables.
+*.o
+*.obj
+*.elf
+*.map
+*.exe
+/*.bin
+
+# Local logs, archives and temporary files.
+*.log
+*.zip
+*.7z
+*.rar
+*.tar
+*.tar.gz
+*.tgz
+*.bak
+*.tmp
+*~
+
+# Python environments and caches.
+__pycache__/
+*.py[cod]
+/.venv/
+/venv/
+/.pytest_cache/
+/.mypy_cache/
+
+# Local credentials. Templates may be committed with placeholder values only.
+.env
+.env.*
+!.env.example
+!.env.template
+*.key
+*.p12
+*.pfx
+
+# Local editor and operating-system files.
+/.vscode/
+/.devcontainer/
+/.idea/
+/.clangd
+.cache/
+.DS_Store
+Thumbs.db
+Desktop.ini
+
+# Keep project assets, including .ogg/.wav/.dat files and partition .csv files.
